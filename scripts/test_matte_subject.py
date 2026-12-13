@@ -1,0 +1,110 @@
+"""Unit tests for matte_subject.py (offline, mocked ONNX runner)."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import matte_subject as ms  # noqa: E402
+
+
+class MatteSubjectTests(unittest.TestCase):
+    def test_is_image_file_and_refine_alpha(self) -> None:
+        self.assertTrue(ms.is_image_file(Path("hero.png")))
+        self.assertTrue(ms.is_image_file(Path("PHOTO.JPG")))
+        self.assertFalse(ms.is_image_file(Path("clip.mp4")))
+
+        raw = np.array([[0.0, 0.25, 0.58, 0.90, 1.0]], dtype=np.float32)
+        trimmed = ms.refine_alpha_mask(raw, low=0.30, high=0.86)
+        self.assertAlmostEqual(float(trimmed[0, 1]), 0.0)
+        self.assertGreater(float(trimmed[0, 2]), 0.45)
+        self.assertAlmostEqual(float(trimmed[0, 3]), 1.0)
+
+    def test_matte_subject_caches_and_honors_force(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            img_path = root / "shot.png"
+            Image.new("RGB", (64, 64), (120, 80, 40)).save(img_path)
+
+            calls = 0
+
+            def fake_runner() -> tuple:
+                def _infer(rgb: np.ndarray) -> np.ndarray:
+                    nonlocal calls
+                    calls += 1
+                    h, w = rgb.shape[:2]
+                    mask = np.zeros((h, w), dtype=np.float32)
+                    mask[16:48, 16:48] = 1.0
+                    return mask
+
+                return _infer, "DmlExecutionProvider"
+
+            res1 = ms.matte_subject(img_path, runner_factory=fake_runner)
+            self.assertFalse(res1["cached"])
+            self.assertEqual(res1["provider"], "DmlExecutionProvider")
+            self.assertEqual(res1["appear_sec"], 0.0)
+            self.assertEqual(calls, 1)
+            self.assertTrue(Path(res1["cutout_path"]).is_file())
+
+            # Second call hits fresh sidecar cache without calling ONNX
+            res2 = ms.matte_subject(img_path, runner_factory=fake_runner)
+            self.assertTrue(res2["cached"])
+            self.assertEqual(calls, 1)
+
+            # Force bypasses cache
+            res3 = ms.matte_subject(img_path, force=True, runner_factory=fake_runner)
+            self.assertFalse(res3["cached"])
+            self.assertEqual(calls, 2)
+
+    def test_matte_subject_roi_fallback_on_high_full_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vid_stub = root / "collage.mp4"
+            vid_stub.write_bytes(b"stub")
+
+            shapes: list[tuple[int, int]] = []
+
+            def fake_read(_p: Path) -> tuple[np.ndarray, float]:
+                return np.full((100, 100, 3), 200, dtype=np.uint8), 0.75
+
+            def fake_runner() -> tuple:
+                def _infer(rgb: np.ndarray) -> np.ndarray:
+                    h, w = rgb.shape[:2]
+                    shapes.append((h, w))
+                    if h == 100 and w == 100:
+                        return np.ones((h, w), dtype=np.float32)  # cov=1.0 > 0.65 triggers ROI
+                    inner = np.ones((h, w), dtype=np.float32)
+                    return inner
+
+                return _infer, "DmlExecutionProvider"
+
+            out_png = root / "custom.png"
+            res = ms.matte_subject(
+                vid_stub,
+                output_path=out_png,
+                read_fn=fake_read,
+                runner_factory=fake_runner,
+            )
+            self.assertTrue(res["used_roi"])
+            self.assertEqual(res["appear_sec"], 0.75)
+            self.assertEqual(len(shapes), 2)
+            # Outer top-left corner outside ROI must stay transparent (alpha == 0)
+            rgba = np.array(Image.open(out_png).convert("RGBA"))
+            self.assertEqual(int(rgba[2, 2, 3]), 0)
+            self.assertEqual(int(rgba[50, 50, 3]), 255)
+            meta = json.loads(out_png.with_suffix(".json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["appear_sec"], 0.75)
+
+
+if __name__ == "__main__":
+    unittest.main()

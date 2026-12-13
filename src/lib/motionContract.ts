@@ -31,6 +31,10 @@ export interface StandardMotionStyleProps extends Record<string, unknown> {
   mediaPath: string;
   foregroundPath?: string;
   enableParallax?: boolean;
+  foregroundCutoutPath?: string;
+  cutoutAppearSec?: number;
+  sideCallout?: string;
+  sideCalloutSide?: 'left' | 'right';
   sceneType?: MotionSceneType;
   durationSec?: number;
   fps?: number;

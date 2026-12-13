@@ -1,0 +1,154 @@
+import React from 'react';
+import {
+  Easing,
+  Image,
+  Layer,
+  Rect,
+  Text,
+  dropShadow,
+  interpolate,
+  motionBlur,
+  spring,
+  useCurrentFrame,
+  useVideoConfig,
+} from '@kinetographdev/core';
+
+const CLAMP = {
+  extrapolateLeft: 'clamp' as const,
+  extrapolateRight: 'clamp' as const,
+};
+
+export interface ForegroundCutoutLayerProps {
+  cutoutPath?: string;
+  appearSec?: number;
+  width: number;
+  height: number;
+  scale?: number;
+  rotation?: number;
+  fastMove?: boolean;
+}
+
+/** Pixel-locked separated RGBA subject rendered in front of behind-object typography. */
+export const ForegroundCutoutLayer: React.FC<ForegroundCutoutLayerProps> = ({
+  cutoutPath,
+  appearSec = 0,
+  width,
+  height,
+  scale = 1.0,
+  rotation = 0,
+  fastMove = false,
+}) => {
+  const src = String(cutoutPath ?? '').trim();
+  if (!src) return null;
+
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const appearFrame = Math.max(0, Math.round(appearSec * fps));
+  if (frame < appearFrame) return null;
+
+  const opacity = appearFrame === 0 ? 1 : interpolate(frame, [appearFrame, appearFrame + 4], [0.2, 1], CLAMP);
+
+  return (
+    <Layer
+      id="depth25d-fg-cutout"
+      x={0}
+      y={0}
+      scale={scale}
+      rotation={rotation}
+      opacity={opacity}
+      origin="center"
+      effects={[
+        dropShadow({ x: 0, y: 10, blur: 28, color: 'rgba(0, 0, 0, 0.55)' }),
+        ...(fastMove ? [motionBlur({ samples: 6, shutter: 0.65 })] : []),
+      ]}
+    >
+      <Image id="depth25d-fg-rgba" src={src} x={0} y={0} width={width} height={height} fit="cover" />
+    </Layer>
+  );
+};
+
+export interface SideCalloutPillProps {
+  idPrefix: string;
+  label?: string;
+  side?: 'left' | 'right';
+  yFrac?: number;
+  startFrame: number;
+  endFrame: number;
+  accentColor?: string;
+  textColor?: string;
+  fontFamily?: string;
+}
+
+/** Sliding 2.5D highlighter side-callout badge with progressive typewriter reveal. */
+export const SideCalloutPill: React.FC<SideCalloutPillProps> = ({
+  idPrefix,
+  label,
+  side = 'right',
+  yFrac = 0.48,
+  startFrame,
+  endFrame,
+  accentColor = '#F3DB1E',
+  textColor = '#120E08',
+  fontFamily = 'Barlow Condensed',
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const clean = String(label ?? '').trim().toUpperCase();
+  if (!clean || frame < startFrame || frame >= endFrame) return null;
+
+  const u = Math.min(width, height) / 1080;
+  const localF = frame - startFrame;
+  const delay = Math.round(0.08 * fps);
+  if (localF < delay) return null;
+
+  const f = localF - delay;
+  const slideSpring = spring({ frame: f, fps, config: { damping: 14, stiffness: 210, mass: 0.78 } });
+  const wipe = interpolate(f, [0, Math.round(0.3 * fps)], [0.08, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+  const typeFrac = interpolate(f, [Math.round(0.04 * fps), Math.round(0.38 * fps)], [0.18, 1], CLAMP);
+  const shown = clean.slice(0, Math.max(1, Math.ceil(clean.length * typeFrac)));
+  const exitOpacity = interpolate(frame, [Math.max(startFrame + 4, endFrame - 6), endFrame], [1, 0], CLAMP);
+
+  const fontSize = Math.round(32 * u);
+  const padH = Math.round(22 * u);
+  const pillH = Math.round(58 * u);
+  const pillW = Math.min(Math.round(width * 0.62), Math.round(clean.length * fontSize * 0.56 + padH * 2));
+  const targetX = side === 'left' ? Math.round(width * 0.05) : Math.round(width * 0.95 - pillW);
+  const slideOffset = (1 - slideSpring) * (side === 'left' ? -54 : 54) * u;
+  const y = Math.round(height * yFrac);
+
+  return (
+    <Layer
+      id={`${idPrefix}-callout`}
+      x={Math.round(targetX + slideOffset)}
+      y={y}
+      opacity={slideSpring * exitOpacity}
+      effects={[
+        dropShadow({ x: 4, y: 10, blur: 20, color: 'rgba(8, 6, 4, 0.78)' }),
+        motionBlur({ samples: 6, shutter: 0.65 }),
+      ]}
+    >
+      <Rect
+        id={`${idPrefix}-callout-bg`}
+        x={0}
+        y={0}
+        width={Math.max(24, Math.round(pillW * wipe))}
+        height={pillH}
+        radius={Math.round(6 * u)}
+        fill={accentColor}
+        stroke={{ color: textColor, width: 2.5 }}
+      />
+      <Text
+        id={`${idPrefix}-callout-txt`}
+        x={Math.round(padH * 0.75)}
+        y={Math.round(11 * u)}
+        font={fontFamily}
+        weight={800}
+        size={fontSize}
+        color={textColor}
+        maxWidth={pillW - padH}
+      >
+        {shown}
+      </Text>
+    </Layer>
+  );
+};
