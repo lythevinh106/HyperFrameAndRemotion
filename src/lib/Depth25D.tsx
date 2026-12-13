@@ -3,6 +3,7 @@ import {
   Easing,
   Image,
   Layer,
+  OffthreadVideo,
   Rect,
   Text,
   dropShadow,
@@ -49,21 +50,87 @@ export const ForegroundCutoutLayer: React.FC<ForegroundCutoutLayerProps> = ({
   const opacity = appearFrame === 0 ? 1 : interpolate(frame, [appearFrame, appearFrame + 4], [0.2, 1], CLAMP);
 
   return (
-    <Layer
-      id="depth25d-fg-cutout"
+    <Image
+      id="depth25d-fg-rgba"
+      src={src}
       x={0}
       y={0}
+      width={width}
+      height={height}
       scale={scale}
       rotation={rotation}
       opacity={opacity}
       origin="center"
+      fit="cover"
       effects={[
         dropShadow({ x: 0, y: 10, blur: 28, color: 'rgba(0, 0, 0, 0.55)' }),
         ...(fastMove ? [motionBlur({ samples: 6, shutter: 0.65 })] : []),
       ]}
-    >
-      <Image id="depth25d-fg-rgba" src={src} x={0} y={0} width={width} height={height} fit="cover" />
-    </Layer>
+    />
+  );
+};
+
+export interface ForegroundVideoMatteLayerProps {
+  mediaPath: string;
+  matteVideoPath: string;
+  width: number;
+  height: number;
+  scale?: number;
+  rotation?: number;
+  fastMove?: boolean;
+  extraEffects?: React.ComponentProps<typeof OffthreadVideo>['effects'];
+}
+
+/** Pixel-locked moving video foreground masked frame-by-frame via Kinetograph native luma matte. */
+export const ForegroundVideoMatteLayer: React.FC<ForegroundVideoMatteLayerProps> = ({
+  mediaPath,
+  matteVideoPath,
+  width,
+  height,
+  scale = 1.0,
+  rotation = 0,
+  fastMove = false,
+  extraEffects = [],
+}) => {
+  const mPath = String(matteVideoPath ?? '').trim();
+  const sPath = String(mediaPath ?? '').trim();
+  if (!mPath || !sPath) return null;
+
+  return (
+    <>
+      <OffthreadVideo
+        id="depth25d-fg-luma-matte"
+        src={mPath}
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        scale={scale}
+        rotation={rotation}
+        origin="center"
+        fit="cover"
+        muted
+      />
+      <OffthreadVideo
+        id="depth25d-fg-subject-video"
+        src={sPath}
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        scale={scale}
+        rotation={rotation}
+        origin="center"
+        fit="cover"
+        muted
+        matte={{ layer: 'depth25d-fg-luma-matte', mode: 'luminance' }}
+        effects={[
+          ...(extraEffects ?? []),
+          dropShadow({ x: 0, y: 10, blur: 28, color: 'rgba(0, 0, 0, 0.55)' }),
+          ...(fastMove ? [motionBlur({ samples: 6, shutter: 0.65 })] : []),
+        ]}
+      />
+    </>
   );
 };
 
@@ -108,10 +175,11 @@ export const SideCalloutPill: React.FC<SideCalloutPillProps> = ({
   const shown = clean.slice(0, Math.max(1, Math.ceil(clean.length * typeFrac)));
   const exitOpacity = interpolate(frame, [Math.max(startFrame + 4, endFrame - 6), endFrame], [1, 0], CLAMP);
 
+  const isTrapeze = fontFamily.trim().toLowerCase() === 'trapeze';
   const fontSize = Math.round(32 * u);
   const padH = Math.round(22 * u);
   const pillH = Math.round(58 * u);
-  const pillW = Math.min(Math.round(width * 0.62), Math.round(clean.length * fontSize * 0.56 + padH * 2));
+  const pillW = Math.min(Math.round(width * 0.62), Math.round(clean.length * fontSize * (isTrapeze ? 0.66 : 0.56) + padH * 2));
   const targetX = side === 'left' ? Math.round(width * 0.05) : Math.round(width * 0.95 - pillW);
   const slideOffset = (1 - slideSpring) * (side === 'left' ? -54 : 54) * u;
   const y = Math.round(height * yFrac);
@@ -142,10 +210,11 @@ export const SideCalloutPill: React.FC<SideCalloutPillProps> = ({
         x={Math.round(padH * 0.75)}
         y={Math.round(11 * u)}
         font={fontFamily}
-        weight={800}
+        weight={isTrapeze ? 400 : 800}
         size={fontSize}
         color={textColor}
         maxWidth={pillW - padH}
+        effects={isTrapeze ? [dropShadow({ x: 0, y: 0, blur: 0.25, spread: 0.4, color: textColor })] : undefined}
       >
         {shown}
       </Text>

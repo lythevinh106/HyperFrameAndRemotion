@@ -22,6 +22,10 @@ export interface MotionStyleOverrides {
   punchSize?: number;
   bold?: boolean;
   scrimOpacity?: number;
+  exitWhip?: boolean;
+  theme?: 'light' | 'dark';
+  keepColor?: boolean;
+  mediaLayout?: 'auto' | 'fullbleed' | 'framed';
   fps?: number;
   width?: number;
   height?: number;
@@ -32,6 +36,7 @@ export interface StandardMotionStyleProps extends Record<string, unknown> {
   foregroundPath?: string;
   enableParallax?: boolean;
   foregroundCutoutPath?: string;
+  foregroundMatteVideoPath?: string;
   cutoutAppearSec?: number;
   sideCallout?: string;
   sideCalloutSide?: 'left' | 'right';
@@ -51,6 +56,7 @@ export interface StandardMotionStyleProps extends Record<string, unknown> {
 export const REGISTERED_VIETNAMESE_FONTS = [
   'Trapeze',
   'Be Vietnam Pro',
+  'Playfair Display',
   'Barlow Condensed',
   'Merriweather',
   'JetBrains Mono',
@@ -59,7 +65,7 @@ export const REGISTERED_VIETNAMESE_FONTS = [
   'RobotoCondensedBlack',
 ] as const;
 
-const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp'];
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp', '.svg'];
 
 /** Return true when mediaPath points to a static raster image rather than a video file. */
 export function isImageMedia(mediaPath: string): boolean {

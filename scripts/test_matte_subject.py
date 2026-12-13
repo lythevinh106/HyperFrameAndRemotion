@@ -44,7 +44,7 @@ class MatteSubjectTests(unittest.TestCase):
                     calls += 1
                     h, w = rgb.shape[:2]
                     mask = np.zeros((h, w), dtype=np.float32)
-                    mask[16:48, 16:48] = 1.0
+                    mask[24:56, 16:48] = 1.0  # lower-center subject keeps upper headline zone clear
                     return mask
 
                 return _infer, "DmlExecutionProvider"
@@ -92,6 +92,7 @@ class MatteSubjectTests(unittest.TestCase):
             res = ms.matte_subject(
                 vid_stub,
                 output_path=out_png,
+                force_text_behind=True,
                 read_fn=fake_read,
                 runner_factory=fake_runner,
             )
@@ -166,6 +167,88 @@ class MatteSubjectTests(unittest.TestCase):
             # Second run hits cache
             res2 = ms.chroma_key_cutout(p_green, key_color="green", appear_sec=1.0)
             self.assertTrue(res2["cached"])
+
+    def test_video_luma_matte_and_text_zone_occlusion_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vid_clear = root / "organ.mp4"
+            vid_occluded = root / "collage.mp4"
+            vid_clear.write_bytes(b"v1")
+            vid_occluded.write_bytes(b"v2")
+
+            def _read_stub(_p: Path) -> tuple[np.ndarray, float]:
+                return np.full((100, 100, 3), 128, dtype=np.uint8), 0.8
+
+            # 1. Clear upper headline zone -> produces video luma-matte and caches hit
+            matte_calls = 0
+
+            def _fake_video_matte(_src: Path, out_mp4: Path, _infer, matte_fps: float) -> dict:
+                nonlocal matte_calls
+                matte_calls += 1
+                out_mp4.write_bytes(b"mp4-luma")
+                return {"frames": 84, "matte_fps": matte_fps, "avg_fg_coverage": 0.34}
+
+            def _lower_runner() -> tuple:
+                def _infer(rgb: np.ndarray) -> np.ndarray:
+                    h, w = rgb.shape[:2]
+                    mask = np.zeros((h, w), dtype=np.float32)
+                    mask[45:95, 20:80] = 1.0  # subject below headline zone (y=16%..38%)
+                    return mask
+
+                return _infer, "DmlExecutionProvider"
+
+            r_clear = ms.matte_subject(
+                vid_clear,
+                read_fn=_read_stub,
+                runner_factory=_lower_runner,
+                video_matte_fn=_fake_video_matte,
+            )
+            self.assertEqual(r_clear["mode"], "video_luma_matte")
+            self.assertEqual(r_clear["matte_fps"], 12.0)
+            self.assertLess(r_clear["text_zone_coverage"], 0.28)
+            self.assertIsNotNone(r_clear["matte_video_path"])
+            self.assertIsNone(r_clear["cutout_path"])
+            self.assertEqual(matte_calls, 1)
+
+            r_clear_cached = ms.matte_subject(
+                vid_clear,
+                read_fn=_read_stub,
+                runner_factory=_lower_runner,
+                video_matte_fn=_fake_video_matte,
+            )
+            self.assertTrue(r_clear_cached["cached"])
+            self.assertEqual(matte_calls, 1)
+
+            # 2. Occluded upper zone (>= 28% with soft-alpha > 0.2) skips full video matting and returns skip_text_occluded (and caches)
+            def _upper_runner() -> tuple:
+                def _infer(rgb: np.ndarray) -> np.ndarray:
+                    h, w = rgb.shape[:2]
+                    mask = np.zeros((h, w), dtype=np.float32)
+                    mask[14:75, 10:90] = 0.45  # soft-alpha paper veil covering headline zone y=16%..38%
+                    return mask
+
+                return _infer, "DmlExecutionProvider"
+
+            r_occ = ms.matte_subject(
+                vid_occluded,
+                read_fn=_read_stub,
+                runner_factory=_upper_runner,
+                video_matte_fn=_fake_video_matte,
+            )
+            self.assertEqual(r_occ["mode"], "skip_text_occluded")
+            self.assertGreaterEqual(r_occ["text_zone_coverage"], 0.28)
+            self.assertIsNone(r_occ["matte_video_path"])
+            self.assertIsNone(r_occ["cutout_path"])
+            self.assertEqual(matte_calls, 1)  # full video matte never invoked!
+
+            r_occ_cached = ms.matte_subject(
+                vid_occluded,
+                read_fn=_read_stub,
+                runner_factory=_upper_runner,
+                video_matte_fn=_fake_video_matte,
+            )
+            self.assertTrue(r_occ_cached["cached"])
+            self.assertEqual(r_occ_cached["mode"], "skip_text_occluded")
 
 
 if __name__ == "__main__":

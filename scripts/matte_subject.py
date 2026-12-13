@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""GPU fail-fast BEN2 subject cutout & Nano Banana chroma-key CLI with sidecar caching."""
+"""GPU fail-fast BEN2 subject cutout (images) & 12fps video luma-matte CLI with occlusion guard."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -21,6 +23,9 @@ from PIL import Image  # noqa: E402
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".avif"}
 DEFAULT_ROI_FRAC = (0.14, 0.18, 0.86, 0.78)
+DEFAULT_TEXT_ZONE_FRAC = (0.10, 0.16, 0.90, 0.38)
+DEFAULT_MAX_TEXT_ZONE_COVERAGE = 0.28
+DEFAULT_MATTE_FPS = 12.0
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 3, 1, 1)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 3, 1, 1)
 
@@ -96,9 +101,43 @@ def read_media_keyframe(input_path: Path, roi_frac: tuple[float, float, float, f
     return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), appear_sec
 
 
+def read_video_sample_frames(input_path: Path, fracs: tuple[float, ...] = (0.28, 0.50, 0.78)) -> list[np.ndarray]:
+    """Decode RGB sample frames across Phase 1 & Phase 2 video timeline for robust text-zone occlusion pre-check."""
+    cap = cv2.VideoCapture(str(input_path))
+    if not cap.isOpened():
+        raise RuntimeError(f"Cannot open video: {input_path}")
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    frames: list[np.ndarray] = []
+    try:
+        for frac in fracs:
+            idx = max(0, min(max(0, total - 1), int(round(total * frac)))) if total > 0 else 0
+            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ok, bgr = cap.read()
+            if ok:
+                frames.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+    finally:
+        cap.release()
+    if not frames:
+        raise RuntimeError(f"Could not decode sample frames from {input_path}")
+    return frames
+
+
 def refine_alpha_mask(alpha: np.ndarray, low: float = 0.30, high: float = 0.86) -> np.ndarray:
     """Trim faint halo alpha while keeping crisp interior subject opacity."""
     return np.clip((alpha.astype(np.float32) - low) / max(1e-4, high - low), 0.0, 1.0)
+
+
+def measure_text_zone_coverage(
+    alpha: np.ndarray,
+    zone_frac: tuple[float, float, float, float] = DEFAULT_TEXT_ZONE_FRAC,
+) -> float:
+    """Measure fraction of the upper headline zone (y=16%..38%) covered by foreground alpha."""
+    h, w = alpha.shape[:2]
+    x1 = max(0, min(w - 1, int(round(w * zone_frac[0]))))
+    y1 = max(0, min(h - 1, int(round(h * zone_frac[1]))))
+    x2 = max(x1 + 1, min(w, int(round(w * zone_frac[2]))))
+    y2 = max(y1 + 1, min(h, int(round(h * zone_frac[3]))))
+    return round(float(np.mean(alpha[y1:y2, x1:x2] > 0.2)), 3)
 
 
 def create_ort_runner(
@@ -169,7 +208,7 @@ def chroma_key_rgba(
     key_color: str = "green",
     clear_corner_star: bool = True,
 ) -> np.ndarray:
-    """Key solid green (#00FF00) or magenta (#FF00FF) background to transparent RGBA with edge despill."""
+    """Key solid green (#00FF00) or magenta (#FF00FF) standalone asset into RGBA with edge despill."""
     kind = key_color.strip().lower()
     if kind not in ("green", "magenta"):
         raise ValueError(f"Unsupported key_color '{key_color}'; expected 'green' or 'magenta'.")
@@ -211,14 +250,34 @@ def _apply_roi_feather(mask: np.ndarray, pad: int = 14) -> np.ndarray:
     return mask * border
 
 
-def _read_cache_hit(src: Path, out_png: Path, meta_json: Path, force: bool) -> dict[str, Any] | None:
-    if force or not out_png.is_file() or not meta_json.is_file():
+def _read_cache_hit(src: Path, artifact_path: Path, meta_json: Path, force: bool) -> dict[str, Any] | None:
+    if force or not meta_json.is_file():
         return None
-    if out_png.stat().st_mtime < src.stat().st_mtime:
+    if meta_json.stat().st_mtime < src.stat().st_mtime:
         return None
     meta = json.loads(meta_json.read_text(encoding="utf-8"))
+    mode = str(meta.get("mode") or ("video_luma_matte" if artifact_path.suffix.lower() == ".mp4" else "image_cutout"))
+
+    if mode == "skip_text_occluded":
+        return {
+            "mode": "skip_text_occluded",
+            "cutout_path": None,
+            "matte_video_path": None,
+            "text_zone_coverage": float(meta.get("text_zone_coverage", 1.0)),
+            "appear_sec": float(meta.get("appear_sec", 0.0)),
+            "cached": True,
+            "provider": str(meta.get("provider", "cache")),
+            "elapsed_sec": 0.0,
+        }
+
+    if not artifact_path.is_file() or artifact_path.stat().st_mtime < src.stat().st_mtime:
+        return None
+
     return {
-        "cutout_path": str(out_png),
+        "mode": mode,
+        "cutout_path": str(artifact_path) if mode in ("image_cutout", "gemini-chroma-key") else None,
+        "matte_video_path": str(artifact_path) if mode == "video_luma_matte" else None,
+        "text_zone_coverage": meta.get("text_zone_coverage"),
         "appear_sec": float(meta.get("appear_sec", 0.0)),
         "cached": True,
         "provider": str(meta.get("provider", "cache")),
@@ -226,9 +285,109 @@ def _read_cache_hit(src: Path, out_png: Path, meta_json: Path, force: bool) -> d
     }
 
 
-def _resolve_outputs(src: Path, output_path: Path | None) -> tuple[Path, Path]:
-    out_png = Path(output_path).expanduser().resolve() if output_path else src.with_name(f"{src.stem}.cutout.png")
-    return out_png, out_png.with_suffix(".json")
+def _resolve_outputs(src: Path, output_path: Path | None, is_video_matte: bool = False) -> tuple[Path, Path]:
+    if output_path is not None:
+        artifact = Path(output_path).expanduser().resolve()
+        return artifact, artifact.with_suffix(".json")
+    if is_video_matte:
+        artifact = src.with_name(f"{src.stem}.luma_matte.mp4")
+        return artifact, artifact.with_suffix(".json")
+    artifact = src.with_name(f"{src.stem}.cutout.png")
+    return artifact, artifact.with_suffix(".json")
+
+
+def generate_video_luma_matte(
+    src: Path,
+    out_mp4: Path,
+    infer: Callable[[np.ndarray], np.ndarray],
+    matte_fps: float = DEFAULT_MATTE_FPS,
+    ffmpeg_bin: str | None = None,
+) -> dict[str, Any]:
+    """Extract per-frame GPU BEN2 grayscale luma-matte H.264 MP4 sampled at <= matte_fps."""
+    resolved_ffmpeg = ffmpeg_bin or shutil.which("ffmpeg")
+    if not resolved_ffmpeg:
+        raise FileNotFoundError("ffmpeg executable not found on PATH for video luma-matte encoding.")
+
+    cap = cv2.VideoCapture(str(src))
+    if not cap.isOpened():
+        raise RuntimeError(f"Cannot open video for luma-matte generation: {src}")
+
+    src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 24.0)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    out_fps = min(src_fps, max(1.0, float(matte_fps)))
+    step = src_fps / out_fps
+
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(
+        [
+            resolved_ffmpeg,
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "rawvideo",
+            "-vcodec",
+            "rawvideo",
+            "-pix_fmt",
+            "bgr24",
+            "-s",
+            f"{width}x{height}",
+            "-r",
+            f"{out_fps:.6f}",
+            "-i",
+            "-",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "16",
+            "-preset",
+            "fast",
+            "-an",
+            str(out_mp4),
+        ],
+        stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    out_frames = 0
+    src_idx = 0
+    next_pick = 0.0
+    covs: list[float] = []
+    try:
+        while True:
+            ok, bgr = cap.read()
+            if not ok:
+                break
+            if src_idx + 1e-6 >= next_pick:
+                rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                alpha = refine_alpha_mask(infer(rgb))
+                covs.append(float(np.mean(alpha > 0.5)))
+                luma = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+                matte_bgr = np.repeat(luma[:, :, None], 3, axis=2)
+                assert proc.stdin is not None
+                proc.stdin.write(matte_bgr.tobytes())
+                out_frames += 1
+                next_pick += step
+            src_idx += 1
+
+        assert proc.stdin is not None
+        proc.stdin.close()
+        stderr_bytes = proc.stderr.read() if proc.stderr else b""
+        rc = proc.wait()
+        if rc != 0 or out_frames == 0:
+            detail = stderr_bytes.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"ffmpeg luma-matte encode failed (rc={rc}, frames={out_frames}): {detail}")
+    finally:
+        cap.release()
+
+    return {
+        "frames": out_frames,
+        "matte_fps": round(out_fps, 3),
+        "avg_fg_coverage": round(sum(covs) / max(1, len(covs)), 3),
+    }
 
 
 def matte_subject(
@@ -238,16 +397,22 @@ def matte_subject(
     force: bool = False,
     allow_cpu: bool = False,
     roi_frac: tuple[float, float, float, float] = DEFAULT_ROI_FRAC,
+    matte_fps: float = DEFAULT_MATTE_FPS,
+    max_text_zone_coverage: float = DEFAULT_MAX_TEXT_ZONE_COVERAGE,
+    force_text_behind: bool = False,
     read_fn: Callable[[Path], tuple[np.ndarray, float]] | None = None,
     runner_factory: Callable[[], tuple[Callable[[np.ndarray], np.ndarray], str]] | None = None,
+    video_matte_fn: Callable[[Path, Path, Callable[[np.ndarray], np.ndarray], float], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Generate and cache RGBA subject cutout PNG + sidecar JSON metadata via BEN2 GPU."""
+    """Generate pixel-locked GPU cutout PNG (static images) or 12fps luma-matte MP4 (videos) with text-zone guard."""
     src = Path(input_path).expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"Input media not found: {src}")
 
-    out_png, meta_json = _resolve_outputs(src, output_path)
-    cached = _read_cache_hit(src, out_png, meta_json, force=force)
+    explicit_png = output_path is not None and Path(output_path).suffix.lower() == ".png"
+    is_video_matte = (not is_image_file(src)) and (not explicit_png)
+    artifact_path, meta_json = _resolve_outputs(src, output_path, is_video_matte=is_video_matte)
+    cached = _read_cache_hit(src, artifact_path, meta_json, force=force)
     if cached is not None:
         return cached
 
@@ -264,7 +429,7 @@ def matte_subject(
     cov_full = float(np.mean(alpha_full > 0.5))
 
     used_roi = False
-    if cov_full > 0.65:
+    if (not is_video_matte) and cov_full > 0.65:
         used_roi = True
         x1, y1 = int(round(w * roi_frac[0])), int(round(h * roi_frac[1]))
         x2, y2 = int(round(w * roi_frac[2])), int(round(h * roi_frac[3]))
@@ -275,20 +440,91 @@ def matte_subject(
         alpha = alpha_full
 
     alpha = refine_alpha_mask(alpha)
-    out_png.parent.mkdir(parents=True, exist_ok=True)
+    text_zone_cov = measure_text_zone_coverage(alpha)
+    if is_video_matte and read_fn is None:
+        for sample_rgb in read_video_sample_frames(src):
+            sample_alpha = refine_alpha_mask(infer(sample_rgb))
+            text_zone_cov = max(text_zone_cov, measure_text_zone_coverage(sample_alpha))
+            if text_zone_cov >= max_text_zone_coverage:
+                break
+
+    if (not force_text_behind) and text_zone_cov >= max_text_zone_coverage:
+        elapsed = round(time.perf_counter() - t0, 3)
+        meta_json.parent.mkdir(parents=True, exist_ok=True)
+        meta_json.write_text(
+            json.dumps(
+                {
+                    "mode": "skip_text_occluded",
+                    "source": str(src),
+                    "appear_sec": appear_sec,
+                    "provider": provider,
+                    "text_zone_coverage": text_zone_cov,
+                    "max_text_zone_coverage": max_text_zone_coverage,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return {
+            "mode": "skip_text_occluded",
+            "cutout_path": None,
+            "matte_video_path": None,
+            "text_zone_coverage": text_zone_cov,
+            "appear_sec": appear_sec,
+            "cached": False,
+            "provider": provider,
+            "elapsed_sec": elapsed,
+        }
+
+    if is_video_matte:
+        matte_impl = video_matte_fn or generate_video_luma_matte
+        v_stats = matte_impl(src, artifact_path, infer, matte_fps)
+        elapsed = round(time.perf_counter() - t0, 3)
+        meta_json.parent.mkdir(parents=True, exist_ok=True)
+        meta_json.write_text(
+            json.dumps(
+                {
+                    "mode": "video_luma_matte",
+                    "source": str(src),
+                    "appear_sec": 0.0,
+                    "provider": provider,
+                    "text_zone_coverage": text_zone_cov,
+                    **v_stats,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return {
+            "mode": "video_luma_matte",
+            "cutout_path": None,
+            "matte_video_path": str(artifact_path),
+            "text_zone_coverage": text_zone_cov,
+            "appear_sec": 0.0,
+            "cached": False,
+            "provider": provider,
+            "elapsed_sec": elapsed,
+            **v_stats,
+        }
+
+    artifact_path.parent.mkdir(parents=True, exist_ok=True)
     rgba = np.dstack([rgb.astype(np.uint8), np.clip(alpha * 255.0, 0, 255).astype(np.uint8)])
-    Image.fromarray(rgba, mode="RGBA").save(out_png)
+    Image.fromarray(rgba, mode="RGBA").save(artifact_path)
 
     elapsed = round(time.perf_counter() - t0, 3)
     meta_json.write_text(
         json.dumps(
             {
+                "mode": "image_cutout",
                 "source": str(src),
                 "appear_sec": appear_sec,
                 "provider": provider,
                 "used_roi": used_roi,
                 "cov_full": round(cov_full, 3),
                 "cov_final": round(float(np.mean(alpha > 0.5)), 3),
+                "text_zone_coverage": text_zone_cov,
             },
             ensure_ascii=False,
             indent=2,
@@ -297,7 +533,10 @@ def matte_subject(
     )
 
     return {
-        "cutout_path": str(out_png),
+        "mode": "image_cutout",
+        "cutout_path": str(artifact_path),
+        "matte_video_path": None,
+        "text_zone_coverage": text_zone_cov,
         "appear_sec": appear_sec,
         "cached": False,
         "provider": provider,
@@ -314,12 +553,12 @@ def chroma_key_cutout(
     force: bool = False,
     clear_corner_star: bool = True,
 ) -> dict[str, Any]:
-    """Key solid green/magenta Nano Banana output image into cached RGBA cutout PNG."""
+    """Key solid green/magenta standalone asset into cached RGBA cutout PNG."""
     src = Path(input_path).expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"Input image not found: {src}")
 
-    out_png, meta_json = _resolve_outputs(src, output_path)
+    out_png, meta_json = _resolve_outputs(src, output_path, is_video_matte=False)
     cached = _read_cache_hit(src, out_png, meta_json, force=force)
     if cached is not None:
         return cached
@@ -335,6 +574,7 @@ def chroma_key_cutout(
     meta_json.write_text(
         json.dumps(
             {
+                "mode": "gemini-chroma-key",
                 "source": str(src),
                 "appear_sec": float(appear_sec),
                 "provider": "gemini-chroma-key",
@@ -348,7 +588,9 @@ def chroma_key_cutout(
     )
 
     return {
+        "mode": "gemini-chroma-key",
         "cutout_path": str(out_png),
+        "matte_video_path": None,
         "appear_sec": float(appear_sec),
         "cached": False,
         "provider": "gemini-chroma-key",
@@ -359,16 +601,19 @@ def chroma_key_cutout(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Extract cached RGBA subject cutout via GPU BEN2 (fail-fast) or Nano Banana chroma-key."
+        description="GPU fail-fast BEN2 subject cutout (images) & 12fps video luma-matte CLI with occlusion guard."
     )
     parser.add_argument("--input", required=True, help="Source image or video path")
-    parser.add_argument("--output", default=None, help="Optional output PNG path (default: <input>.cutout.png)")
+    parser.add_argument("--output", default=None, help="Optional output PNG or MP4 path")
     parser.add_argument("--model-path", default=None, help="Optional explicit BEN2 ONNX path")
-    parser.add_argument("--chroma-key", action="store_true", help="Key solid #00FF00/#FF00FF Nano Banana background")
+    parser.add_argument("--matte-fps", type=float, default=DEFAULT_MATTE_FPS, help="Video luma-matte sampling FPS (default: 12)")
+    parser.add_argument("--max-text-zone-coverage", type=float, default=DEFAULT_MAX_TEXT_ZONE_COVERAGE, help="Skip behind-text matte when upper zone occlusion >= threshold (default: 0.35)")
+    parser.add_argument("--force-text-behind", action="store_true", help="Ignore upper text-zone occlusion guard")
+    parser.add_argument("--chroma-key", action="store_true", help="Key standalone solid #00FF00/#FF00FF asset")
     parser.add_argument("--key-color", choices=("green", "magenta"), default="green", help="Chroma background color")
     parser.add_argument("--appear-sec", type=float, default=0.0, help="Subject appearance offset in seconds (chroma-key)")
     parser.add_argument("--keep-corner-star", action="store_true", help="Do not strip isolated bottom-right watermark star")
-    parser.add_argument("--force", action="store_true", help="Recompute cutout even if fresh cache exists")
+    parser.add_argument("--force", action="store_true", help="Recompute matte even if fresh cache exists")
     parser.add_argument("--allow-cpu", action="store_true", help="Explicitly allow CPU fallback when GPU DirectML fails")
     args = parser.parse_args(argv)
 
@@ -388,6 +633,9 @@ def main(argv: list[str] | None = None) -> int:
             model_path=Path(args.model_path) if args.model_path else None,
             force=args.force,
             allow_cpu=args.allow_cpu,
+            matte_fps=args.matte_fps,
+            max_text_zone_coverage=args.max_text_zone_coverage,
+            force_text_behind=args.force_text_behind,
         )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

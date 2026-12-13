@@ -8,11 +8,6 @@ import {
   type ImranKineticRedProps,
 } from '../../filmcraft/MCP And Skill/MotionSkill/Type/imran-kinetic-red/template';
 import {
-  DEFAULT_EMERALD_LIME_PROPS,
-  EmeraldLimeSaas,
-  type EmeraldLimeSaasProps,
-} from '../../filmcraft/MCP And Skill/MotionSkill/Type/emerald-lime-saas/template';
-import {
   DEFAULT_PAPER_GRID_PROPS,
   PaperGridEditorial,
   type PaperGridEditorialProps,
@@ -23,10 +18,10 @@ import {
   type VintageCrimeDossierProps,
 } from '../../filmcraft/MCP And Skill/MotionSkill/Type/vintage-crime-dossier/template';
 import {
-  DEFAULT_CREATOR_HUD_PROPS,
-  CreatorHudCream,
-  type CreatorHudCreamProps,
-} from '../../filmcraft/MCP And Skill/MotionSkill/Type/creator-hud-cream/template';
+  DEFAULT_OPTICAL_NOIR_PROPS,
+  OpticalDensityNoir,
+  type OpticalDensityNoirProps,
+} from '../../filmcraft/MCP And Skill/MotionSkill/Type/optical-density-noir/template';
 
 registerVoxFonts();
 registerFont({ family: 'SegoeUI', path: staticFile('fonts/SegoeUI.ttf') });
@@ -55,18 +50,6 @@ registerRoot(() => (
         };
       }}
     />
-    <Composition<EmeraldLimeSaasProps>
-      id="emerald-lime-saas"
-      component={withParallax(EmeraldLimeSaas)}
-      width={1920}
-      height={1080}
-      fps={60}
-      durationInFrames={270}
-      defaultProps={DEFAULT_EMERALD_LIME_PROPS}
-      calculateMetadata={({ props }) =>
-        computeMotionMetadata(props, { durationSec: 4.5, fps: 60, width: 1920, height: 1080 })
-      }
-    />
     <Composition<PaperGridEditorialProps>
       id="paper-grid-editorial"
       component={withParallax(PaperGridEditorial)}
@@ -91,14 +74,14 @@ registerRoot(() => (
         computeMotionMetadata(props, { durationSec: 4.0, fps: 60, width: 1080, height: 1920 })
       }
     />
-    <Composition<CreatorHudCreamProps>
-      id="creator-hud-cream"
-      component={withParallax(CreatorHudCream)}
+    <Composition<OpticalDensityNoirProps>
+      id="optical-density-noir"
+      component={withParallax(OpticalDensityNoir)}
       width={1080}
       height={1920}
       fps={60}
       durationInFrames={240}
-      defaultProps={DEFAULT_CREATOR_HUD_PROPS}
+      defaultProps={DEFAULT_OPTICAL_NOIR_PROPS}
       calculateMetadata={({ props }) =>
         computeMotionMetadata(props, { durationSec: 4.0, fps: 60, width: 1080, height: 1920 })
       }
