@@ -105,6 +105,68 @@ class MatteSubjectTests(unittest.TestCase):
             meta = json.loads(out_png.with_suffix(".json").read_text(encoding="utf-8"))
             self.assertEqual(meta["appear_sec"], 0.75)
 
+    def test_gpu_fail_fast_refuses_cpu_fallback_unless_allowed(self) -> None:
+        class _FakeOrt:
+            class ExecutionMode:
+                ORT_SEQUENTIAL = 0
+
+            class SessionOptions:
+                enable_mem_pattern = True
+                execution_mode = 0
+                intra_op_num_threads = 1
+
+            @staticmethod
+            def get_available_providers() -> list[str]:
+                return ["CPUExecutionProvider"]
+
+            class InferenceSession:
+                def __init__(self, _path: str, sess_options=None, providers=None) -> None:
+                    self._providers = providers or ["CPUExecutionProvider"]
+
+                def get_providers(self) -> list[str]:
+                    return list(self._providers)
+
+        with self.assertRaises(RuntimeError) as ctx:
+            ms.create_ort_runner(Path("model.onnx"), allow_cpu=False, ort_module=_FakeOrt)
+        self.assertIn("refusing silent CPU fallback", str(ctx.exception))
+
+        _infer, provider = ms.create_ort_runner(Path("model.onnx"), allow_cpu=True, ort_module=_FakeOrt)
+        self.assertEqual(provider, "CPUExecutionProvider")
+
+    def test_chroma_key_green_magenta_star_cleanup_and_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Synthetic 100x100 green screen + center dark suit block + tiny bottom-right star
+            green_img = np.zeros((100, 100, 3), dtype=np.uint8)
+            green_img[:, :] = [0, 255, 0]
+            green_img[30:65, 35:65] = [40, 40, 40]
+            green_img[90:94, 90:94] = [180, 180, 180]  # isolated corner watermark star
+
+            p_green = root / "banana_green.png"
+            Image.fromarray(green_img, mode="RGB").save(p_green)
+
+            res1 = ms.chroma_key_cutout(p_green, key_color="green", appear_sec=1.0)
+            self.assertFalse(res1["cached"])
+            self.assertEqual(res1["provider"], "gemini-chroma-key")
+            self.assertEqual(res1["appear_sec"], 1.0)
+
+            rgba = np.array(Image.open(res1["cutout_path"]).convert("RGBA"))
+            self.assertEqual(int(rgba[10, 10, 3]), 0)
+            self.assertEqual(int(rgba[48, 48, 3]), 255)
+            self.assertEqual(int(rgba[92, 92, 3]), 0)  # corner star cleared
+
+            # Real subject reaching corner must NOT be erased
+            magenta_img = np.zeros((100, 100, 3), dtype=np.uint8)
+            magenta_img[:, :] = [255, 0, 255]
+            magenta_img[40:98, 40:98] = [60, 50, 40]  # large body extending into bottom-right
+            rgba_mag = ms.chroma_key_rgba(magenta_img, key_color="magenta")
+            self.assertEqual(int(rgba_mag[10, 10, 3]), 0)
+            self.assertEqual(int(rgba_mag[92, 92, 3]), 255)
+
+            # Second run hits cache
+            res2 = ms.chroma_key_cutout(p_green, key_color="green", appear_sec=1.0)
+            self.assertTrue(res2["cached"])
+
 
 if __name__ == "__main__":
     unittest.main()
