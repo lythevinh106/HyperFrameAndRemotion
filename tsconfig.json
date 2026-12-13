@@ -7,6 +7,13 @@
     ],
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "@kinetographdev/core": ["./node_modules/@kinetographdev/core/dist/index.d.ts"],
+      "@kinetographdev/*": ["./node_modules/@kinetographdev/*/dist/index.d.ts"]
+    },
     "jsx": "react-jsx",
     "strict": true,
     "esModuleInterop": true,
@@ -17,6 +24,7 @@
     "noEmit": true
   },
   "include": [
-    "src"
+    "src",
+    "../filmcraft/MCP And Skill/MotionSkill/Type/**/*.tsx"
   ]
 }
