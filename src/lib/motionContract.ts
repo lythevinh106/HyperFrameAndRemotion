@@ -2,6 +2,8 @@ export type MotionSceneType = 'hook' | 'visual-motion' | 'callout-stat' | 'outro
 
 export type MotionTextOrientation = 'horizontal' | 'vertical-left' | 'vertical-right';
 
+export type MotionBackdropMode = 'paper' | 'video';
+
 export interface MotionBeatItem {
   lead?: string;
   power: string;
@@ -26,6 +28,7 @@ export interface MotionStyleOverrides {
   scrimOpacity?: number;
   exitWhip?: boolean;
   textOrientation?: MotionTextOrientation;
+  backdropMode?: MotionBackdropMode;
   theme?: 'light' | 'dark';
   keepColor?: boolean;
   mediaLayout?: 'auto' | 'fullbleed' | 'framed';
