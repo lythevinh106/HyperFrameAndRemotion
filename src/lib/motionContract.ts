@@ -1,5 +1,7 @@
 export type MotionSceneType = 'hook' | 'visual-motion' | 'callout-stat' | 'outro' | (string & {});
 
+export type MotionTextOrientation = 'horizontal' | 'vertical-left' | 'vertical-right';
+
 export interface MotionBeatItem {
   lead?: string;
   power: string;
@@ -23,6 +25,7 @@ export interface MotionStyleOverrides {
   bold?: boolean;
   scrimOpacity?: number;
   exitWhip?: boolean;
+  textOrientation?: MotionTextOrientation;
   theme?: 'light' | 'dark';
   keepColor?: boolean;
   mediaLayout?: 'auto' | 'fullbleed' | 'framed';
