@@ -22,12 +22,19 @@ import {
   OpticalDensityNoir,
   type OpticalDensityNoirProps,
 } from '../../filmcraft/MCP And Skill/MotionSkill/Type/optical-density-noir/template';
+import {
+  CrimsonSerifKinetic,
+  DEFAULT_CRIMSON_SERIF_PROPS,
+  type CrimsonSerifKineticProps,
+} from '../../filmcraft/MCP And Skill/MotionSkill/Type/crimson-serif-kinetic/template';
 
 registerVoxFonts();
 registerFont({ family: 'SegoeUI', path: staticFile('fonts/SegoeUI.ttf') });
 registerFont({ family: 'SegoeUIBold', path: staticFile('fonts/SegoeUI-Bold.ttf') });
 registerFont({ family: 'Trapeze', path: staticFile('fonts/Trapeze.ttf') });
 registerFont({ family: 'RobotoCondensedBlack', path: staticFile('fonts/RobotoCondensed-Black.ttf') });
+registerFont({ family: 'Shantell Sans', path: staticFile('fonts/ShantellSans-ExtraBold.ttf'), weight: 400 });
+registerFont({ family: 'Shantell Sans', path: staticFile('fonts/ShantellSans-ExtraBold.ttf'), weight: 800 });
 
 registerRoot(() => (
   <>
@@ -84,6 +91,18 @@ registerRoot(() => (
       defaultProps={DEFAULT_OPTICAL_NOIR_PROPS}
       calculateMetadata={({ props }) =>
         computeMotionMetadata(props, { durationSec: 4.0, fps: 60, width: 1080, height: 1920 })
+      }
+    />
+    <Composition<CrimsonSerifKineticProps>
+      id="crimson-serif-kinetic"
+      component={withParallax(CrimsonSerifKinetic)}
+      width={1080}
+      height={1920}
+      fps={60}
+      durationInFrames={270}
+      defaultProps={DEFAULT_CRIMSON_SERIF_PROPS}
+      calculateMetadata={({ props }) =>
+        computeMotionMetadata(props, { durationSec: 4.5, fps: 60, width: 1080, height: 1920 })
       }
     />
   </>

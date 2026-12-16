@@ -40,7 +40,8 @@ export function registerVoxFonts(): void {
   registerFont({ family: VOX_FONTS.editorial, path: staticFile('fonts/Merriweather-Regular.ttf'), weight: 400 });
   registerFont({ family: VOX_FONTS.editorial, path: staticFile('fonts/Merriweather-Bold.ttf'), weight: 700 });
 
-  registerFont({ family: 'Playfair Display', path: staticFile('fonts/PlayfairDisplay-Italic.ttf'), weight: 400 });
+  registerFont({ family: 'Playfair Display', path: staticFile('fonts/PlayfairDisplay-Regular.ttf'), weight: 400 });
+  registerFont({ family: 'Playfair Display', path: staticFile('fonts/PlayfairDisplay-Bold.ttf'), weight: 700 });
   registerFont({ family: 'Playfair Display', path: staticFile('fonts/PlayfairDisplay-Italic.ttf'), weight: 400, style: 'italic' });
   registerFont({ family: 'Playfair Display', path: staticFile('fonts/PlayfairDisplay-SemiBoldItalic.ttf'), weight: 600, style: 'italic' });
   registerFont({ family: 'Playfair Display', path: staticFile('fonts/PlayfairDisplay-BoldItalic.ttf'), weight: 700, style: 'italic' });
