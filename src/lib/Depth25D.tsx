@@ -175,11 +175,17 @@ export const SideCalloutPill: React.FC<SideCalloutPillProps> = ({
   const shown = clean.slice(0, Math.max(1, Math.ceil(clean.length * typeFrac)));
   const exitOpacity = interpolate(frame, [Math.max(startFrame + 4, endFrame - 6), endFrame], [1, 0], CLAMP);
 
-  const isTrapeze = fontFamily.trim().toLowerCase() === 'trapeze';
+  const famLower = fontFamily.trim().toLowerCase();
+  const isTrapeze = famLower === 'trapeze';
+  const isCondensed = famLower.includes('condensed');
+  const charWidthFactor = isTrapeze ? 0.68 : isCondensed ? 0.56 : 0.84;
   const fontSize = Math.round(32 * u);
   const padH = Math.round(22 * u);
   const pillH = Math.round(58 * u);
-  const pillW = Math.min(Math.round(width * 0.62), Math.round(clean.length * fontSize * (isTrapeze ? 0.66 : 0.56) + padH * 2));
+  const pillW = Math.min(
+    Math.round(width * 0.68),
+    Math.round(clean.length * fontSize * charWidthFactor + padH * 2),
+  );
   const targetX = side === 'left' ? Math.round(width * 0.05) : Math.round(width * 0.95 - pillW);
   const slideOffset = (1 - slideSpring) * (side === 'left' ? -54 : 54) * u;
   const y = Math.round(height * yFrac);
@@ -207,13 +213,13 @@ export const SideCalloutPill: React.FC<SideCalloutPillProps> = ({
       />
       <Text
         id={`${idPrefix}-callout-txt`}
-        x={Math.round(padH * 0.75)}
+        x={Math.round(padH * 0.85)}
         y={Math.round(11 * u)}
         font={fontFamily}
         weight={isTrapeze ? 400 : 800}
         size={fontSize}
         color={textColor}
-        maxWidth={pillW - padH}
+        maxWidth={Math.max(40, pillW - Math.round(padH * 1.3))}
         effects={isTrapeze ? [dropShadow({ x: 0, y: 0, blur: 0.25, spread: 0.4, color: textColor })] : undefined}
       >
         {shown}
