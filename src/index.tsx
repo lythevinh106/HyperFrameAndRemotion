@@ -1,5 +1,6 @@
 import { Composition, registerRoot } from '@kinetographdev/core';
 import { registerVoxFonts } from './lib/voxTheme';
+import { DienBienPhuDiorama } from './scenes/DienBienPhuDiorama';
 import { VoxTimelineTest } from './scenes/VoxTimelineTest';
 
 registerVoxFonts();
@@ -32,6 +33,14 @@ registerRoot(() => (
       width={1920}
       height={1080}
       defaultProps={{ transparent: true }}
+    />
+    <Composition
+      id="DienBienPhuDiorama"
+      component={DienBienPhuDiorama}
+      durationInFrames={1800}
+      fps={30}
+      width={1920}
+      height={1080}
     />
   </>
 ));
