@@ -11,6 +11,7 @@ export interface MotionClusterScene {
   lead?: string;
   power: string;
   accentWord?: string;
+  accentStartFrac?: number;
   echoStack?: boolean;
   panDir?: 'right' | 'left' | 'down' | 'up';
 }
@@ -38,6 +39,9 @@ export interface MotionStyleOverrides {
   bold?: boolean;
   scrimOpacity?: number;
   exitWhip?: boolean;
+  statStartFrac?: number;
+  captionStartFrac?: number;
+  accentStartFrac?: number;
   textOrientation?: MotionTextOrientation;
   backdropMode?: MotionBackdropMode;
   theme?: 'light' | 'dark';
