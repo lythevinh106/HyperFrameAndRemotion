@@ -32,6 +32,11 @@ import {
   DEFAULT_ACID_BULGE_PROPS,
   type AcidBulgeKineticProps,
 } from '../../filmcraft/MCP And Skill/MotionSkill/Type/acid-bulge-kinetic/template';
+import {
+  DEFAULT_KINETIC_SNAP_PROPS,
+  KineticSnapDual,
+  type KineticSnapDualProps,
+} from '../../filmcraft/MCP And Skill/MotionSkill/Type/kinetic-snap-dual/template';
 
 registerVoxFonts();
 registerFont({ family: 'SegoeUI', path: staticFile('fonts/SegoeUI.ttf') });
@@ -122,6 +127,18 @@ registerRoot(() => (
       defaultProps={DEFAULT_ACID_BULGE_PROPS}
       calculateMetadata={({ props }) =>
         computeMotionMetadata(props, { durationSec: 4.5, fps: 60, width: 1080, height: 1920 })
+      }
+    />
+    <Composition<KineticSnapDualProps>
+      id="kinetic-snap-dual"
+      component={KineticSnapDual}
+      width={1080}
+      height={1920}
+      fps={60}
+      durationInFrames={300}
+      defaultProps={DEFAULT_KINETIC_SNAP_PROPS}
+      calculateMetadata={({ props }) =>
+        computeMotionMetadata(props, { durationSec: 5.0, fps: 60, width: 1080, height: 1920 })
       }
     />
   </>
