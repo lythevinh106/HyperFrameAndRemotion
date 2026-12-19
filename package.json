@@ -9,9 +9,16 @@
     "check": "kinetograph check src/index.tsx"
   },
   "dependencies": {
-    "kinetograph": "0.4.0-rc.1"
+    "@kinetographdev/gsap": "^0.4.0",
+    "d3-scale": "^4.0.3",
+    "d3-shape": "^3.2.1",
+    "gsap": "^3.15.1",
+    "kinetograph": "^0.4.0",
+    "roughjs": "^4.6.6"
   },
   "devDependencies": {
+    "@types/d3-scale": "^4.0.9",
+    "@types/d3-shape": "^3.2.0",
     "@types/react": "19.3.0"
   }
 }
