@@ -27,6 +27,11 @@ import {
   DEFAULT_CRIMSON_SERIF_PROPS,
   type CrimsonSerifKineticProps,
 } from '../../filmcraft/MCP And Skill/MotionSkill/Type/crimson-serif-kinetic/template';
+import {
+  AcidBulgeKinetic,
+  DEFAULT_ACID_BULGE_PROPS,
+  type AcidBulgeKineticProps,
+} from '../../filmcraft/MCP And Skill/MotionSkill/Type/acid-bulge-kinetic/template';
 
 registerVoxFonts();
 registerFont({ family: 'SegoeUI', path: staticFile('fonts/SegoeUI.ttf') });
@@ -35,6 +40,8 @@ registerFont({ family: 'Trapeze', path: staticFile('fonts/Trapeze.ttf') });
 registerFont({ family: 'RobotoCondensedBlack', path: staticFile('fonts/RobotoCondensed-Black.ttf') });
 registerFont({ family: 'Shantell Sans', path: staticFile('fonts/ShantellSans-ExtraBold.ttf'), weight: 400 });
 registerFont({ family: 'Shantell Sans', path: staticFile('fonts/ShantellSans-ExtraBold.ttf'), weight: 800 });
+registerFont({ family: 'Paytone One', path: staticFile('fonts/PaytoneOne-Regular.ttf'), weight: 400 });
+registerFont({ family: 'Paytone One', path: staticFile('fonts/PaytoneOne-Regular.ttf'), weight: 800 });
 
 registerRoot(() => (
   <>
@@ -101,6 +108,18 @@ registerRoot(() => (
       fps={60}
       durationInFrames={270}
       defaultProps={DEFAULT_CRIMSON_SERIF_PROPS}
+      calculateMetadata={({ props }) =>
+        computeMotionMetadata(props, { durationSec: 4.5, fps: 60, width: 1080, height: 1920 })
+      }
+    />
+    <Composition<AcidBulgeKineticProps>
+      id="acid-bulge-kinetic"
+      component={AcidBulgeKinetic}
+      width={1080}
+      height={1920}
+      fps={60}
+      durationInFrames={270}
+      defaultProps={DEFAULT_ACID_BULGE_PROPS}
       calculateMetadata={({ props }) =>
         computeMotionMetadata(props, { durationSec: 4.5, fps: 60, width: 1080, height: 1920 })
       }
